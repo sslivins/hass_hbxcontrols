@@ -260,10 +260,17 @@ async def test_setup_purges_stale_zon_zone_registry_entries(
     from homeassistant.helpers import entity_registry as er
 
     # Bootstrap a real entity registry on the mock hass.
+    from homeassistant.helpers import device_registry as dr
+
+    # Newer HA's entity registry looks up the device registry too.
+    devices = dr.DeviceRegistry(hass)
+    await devices.async_load()
+    hass.data[dr.DATA_REGISTRY] = devices
     registry = er.EntityRegistry(hass)
     await registry.async_load()
     hass.data[er.DATA_REGISTRY] = registry
     mock_config_entry.pref_disable_new_entities = False
+    mock_config_entry.disabled_by = None
 
     _coordinator_with_zon(mock_coordinator)  # active: idx 0/1/2 (3 zones)
     hass.data.setdefault(DOMAIN, {})[mock_config_entry.entry_id] = mock_coordinator
@@ -316,10 +323,17 @@ async def test_setup_purge_does_not_touch_other_unique_id_patterns(
     """Cleanup only matches '_zon_relay_'; other patterns are preserved."""
     from homeassistant.helpers import entity_registry as er
 
+    from homeassistant.helpers import device_registry as dr
+
+    # Newer HA's entity registry looks up the device registry too.
+    devices = dr.DeviceRegistry(hass)
+    await devices.async_load()
+    hass.data[dr.DATA_REGISTRY] = devices
     registry = er.EntityRegistry(hass)
     await registry.async_load()
     hass.data[er.DATA_REGISTRY] = registry
     mock_config_entry.pref_disable_new_entities = False
+    mock_config_entry.disabled_by = None
 
     _coordinator_with_zon(mock_coordinator)
     hass.data.setdefault(DOMAIN, {})[mock_config_entry.entry_id] = mock_coordinator
