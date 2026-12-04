@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from typing import Any
 
 from pysensorlinx.sensorlinx import SensorlinxDevice, Temperature, TemperatureDelta
@@ -352,6 +353,8 @@ class HotTankTargetTemperature(CoordinatorEntity, NumberEntity):
     _attr_device_class = NumberDeviceClass.TEMPERATURE
     _attr_mode = NumberMode.BOX
     _attr_icon = "mdi:thermometer"
+    # last_poll changes every poll: keep it out of the recorder
+    _unrecorded_attributes = frozenset({"last_poll"})
 
     def __init__(
         self,
@@ -395,6 +398,43 @@ class HotTankTargetTemperature(CoordinatorEntity, NumberEntity):
             return None
         parameters = device.get("parameters", {})
         return parameters.get("target_temperature_tank")
+
+    def _display_temp(self, value: Any) -> float | None:
+        """A min/max setting in HA's temperature unit (the entity state is
+        converted by HA; attributes are not)."""
+        if value is None:
+            return None
+        if isinstance(value, Temperature):
+            celsius, fahrenheit = value.to_celsius(), value.to_fahrenheit()
+        else:
+            try:
+                fahrenheit = float(value)
+            except (TypeError, ValueError):
+                return None
+            celsius = (fahrenheit - 32) * 5 / 9
+        if self.hass.config.units.temperature_unit == UnitOfTemperature.CELSIUS:
+            return round(celsius, 1)
+        return round(fahrenheit, 1)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """The two settings a write changes, and the time of the last
+        successful poll, so automations can verify a write (min and max
+        are set separately; the state is the computed target)."""
+        device = (self.coordinator.data or {}).get("devices", {}).get(
+            self._device_id
+        ) or {}
+        parameters = device.get("parameters", {})
+        last = getattr(self.coordinator, "last_poll_ok", None)
+        return {
+            "hot_tank_min_temp": self._display_temp(
+                parameters.get("hot_tank_min_temp")
+            ),
+            "hot_tank_max_temp": self._display_temp(
+                parameters.get("hot_tank_max_temp")
+            ),
+            "last_poll": last.isoformat() if isinstance(last, datetime) else None,
+        }
 
     @property
     def available(self) -> bool:

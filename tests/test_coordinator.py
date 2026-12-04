@@ -143,6 +143,8 @@ async def test_update_data_success(hass: HomeAssistant, mock_config_entry):
     mock_sl.login.assert_called_once_with(MOCK_USERNAME, MOCK_PASSWORD)
     mock_sl.get_profile.assert_called_once()
     mock_sl.get_buildings.assert_called_once()
+    # a successful poll is time-stamped (target entity's last_poll)
+    assert coordinator.last_poll_ok is not None
 
 
 async def test_update_data_profile_none_is_transient(hass: HomeAssistant, mock_config_entry):
@@ -170,6 +172,7 @@ async def test_update_data_api_error(hass: HomeAssistant, mock_config_entry):
 
     with pytest.raises(UpdateFailed):
         await coordinator._async_update_data()
+    assert coordinator.last_poll_ok is None   # a failed poll isn't current
 
 
 async def test_update_data_no_buildings(hass: HomeAssistant, mock_config_entry):

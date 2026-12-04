@@ -22,6 +22,7 @@ from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .const import CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN
 
@@ -347,6 +348,11 @@ class HBXControlsDataUpdateCoordinator(DataUpdateCoordinator):
         # cloud confirms it (poll matches) or the window (TTL) expires.
         self._overrides: dict[str, dict[str, tuple[Any, float]]] = {}
 
+        # UTC time of the last successful cloud poll. Optimistic overrides
+        # (async_set_updated_data) don't move it, so consumers can tell a
+        # current reading from a stalled feed.
+        self.last_poll_ok = None
+
         super().__init__(
             hass,
             _LOGGER,
@@ -561,6 +567,7 @@ class HBXControlsDataUpdateCoordinator(DataUpdateCoordinator):
                         building_id, weather_exc,
                     )
 
+            self.last_poll_ok = dt_util.utcnow()
             _LOGGER.debug(
                 "Data update complete: profile=%s, buildings=%d, devices=%d, weather=%d",
                 bool(profile), len(buildings), len(devices), len(weather),
