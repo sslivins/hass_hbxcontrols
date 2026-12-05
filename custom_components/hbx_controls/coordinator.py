@@ -28,6 +28,18 @@ from .const import CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
+# Device key holding the polled hot-tank values and when they were acquired.
+ACQUIRED_KEY = "acquired"
+ACQUIRED_PARAMS = ("target_temperature_tank", "hot_tank_min_temp", "hot_tank_max_temp")
+
+
+def _acquired_snapshot(parameters: dict[str, Any], acquired_at) -> dict[str, Any]:
+    """The hot-tank values exactly as polled, with the (conservative)
+    acquisition time: when the device request started."""
+    snap = {key: parameters.get(key) for key in ACQUIRED_PARAMS}
+    snap["at"] = acquired_at
+    return snap
+
 
 async def _extract_eco_parameters(device_helper, device: dict) -> dict[str, Any]:
     """
@@ -348,9 +360,7 @@ class HBXControlsDataUpdateCoordinator(DataUpdateCoordinator):
         # cloud confirms it (poll matches) or the window (TTL) expires.
         self._overrides: dict[str, dict[str, tuple[Any, float]]] = {}
 
-        # UTC time of the last successful cloud poll. Optimistic overrides
-        # (async_set_updated_data) don't move it, so consumers can tell a
-        # current reading from a stalled feed.
+        # UTC time of the last successful cloud poll (completion).
         self.last_poll_ok = None
 
         super().__init__(
@@ -486,6 +496,9 @@ class HBXControlsDataUpdateCoordinator(DataUpdateCoordinator):
             for building in buildings:
                 building_id = building.get("id")
                 _LOGGER.debug("Fetching devices for building: %s", building_id)
+                # Taken before the request goes out, so it is never later
+                # than the moment the cloud read these values.
+                acquired_at = dt_util.utcnow()
                 try:
                     building_devices = await self.sensorlinx.get_devices(building_id)
                 except Exception as building_exc:  # noqa: BLE001
@@ -532,6 +545,12 @@ class HBXControlsDataUpdateCoordinator(DataUpdateCoordinator):
 
                     device["parameters"] = parameters
                     device["building_id"] = building_id
+                    # The polled values with their acquisition time, kept
+                    # apart from ``parameters`` so optimistic overrides
+                    # never change them.
+                    device[ACQUIRED_KEY] = _acquired_snapshot(
+                        parameters, acquired_at
+                    )
                     devices[device_id] = device
 
             _wire_via_device_links(devices)

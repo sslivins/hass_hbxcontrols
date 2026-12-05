@@ -143,7 +143,7 @@ async def test_update_data_success(hass: HomeAssistant, mock_config_entry):
     mock_sl.login.assert_called_once_with(MOCK_USERNAME, MOCK_PASSWORD)
     mock_sl.get_profile.assert_called_once()
     mock_sl.get_buildings.assert_called_once()
-    # a successful poll is time-stamped (target entity's last_poll)
+    # a successful poll is time-stamped (completion time)
     assert coordinator.last_poll_ok is not None
 
 

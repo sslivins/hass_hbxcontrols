@@ -161,55 +161,62 @@ async def test_hot_target_set_value(hass: HomeAssistant, mock_coordinator):
     mock_coordinator.async_request_refresh.assert_called_once()
 
 
-async def test_hot_target_attributes_expose_min_max_and_last_poll(
+async def test_hot_target_attributes_come_from_the_polled_snapshot(
     hass: HomeAssistant, mock_coordinator
 ):
-    """min/max in HA's unit plus the last successful poll time."""
+    """Polled target/min/max in HA's unit plus their acquisition time."""
     from datetime import datetime, timezone
 
     from pysensorlinx.sensorlinx import Temperature
     from homeassistant.util.unit_system import METRIC_SYSTEM, US_CUSTOMARY_SYSTEM
 
+    from custom_components.hbx_controls.coordinator import ACQUIRED_KEY
+
+    at = datetime(2026, 12, 4, 23, 0, tzinfo=timezone.utc)
     params = make_full_parameters(
-        hot_tank_min_temp=Temperature(82.0, "F"),
+        hot_tank_min_temp=Temperature(95.0, "F"),     # optimistic values
         hot_tank_max_temp=Temperature(95.0, "F"),
     )
     device = make_device(parameters=params)
+    device[ACQUIRED_KEY] = {
+        "at": at,
+        "target_temperature_tank": 82.0,
+        "hot_tank_min_temp": Temperature(82.0, "F"),
+        "hot_tank_max_temp": Temperature(95.0, "F"),
+    }
     mock_coordinator.data = make_coordinator_data(devices={MOCK_DEVICE_ID: device})
-    mock_coordinator.last_poll_ok = datetime(2026, 12, 4, 23, 0, tzinfo=timezone.utc)
     entity = _make_number(HotTankTargetTemperature, mock_coordinator)
     entity.hass = hass
 
     hass.config.units = METRIC_SYSTEM
     attrs = entity.extra_state_attributes
+    assert attrs["polled_target"] == 27.8
     assert attrs["hot_tank_min_temp"] == 27.8
     assert attrs["hot_tank_max_temp"] == 35.0
-    assert attrs["last_poll"] == "2026-12-04T23:00:00+00:00"
+    assert attrs["data_acquired_at"] == "2026-12-04T23:00:00+00:00"
+    assert "last_poll" not in attrs
 
     hass.config.units = US_CUSTOMARY_SYSTEM
     attrs = entity.extra_state_attributes
     assert (attrs["hot_tank_min_temp"], attrs["hot_tank_max_temp"]) == (82.0, 95.0)
-    assert "last_poll" in HotTankTargetTemperature._unrecorded_attributes
 
 
-async def test_hot_target_attributes_when_missing(
+async def test_hot_target_attributes_without_a_snapshot(
     hass: HomeAssistant, mock_coordinator
 ):
-    """Missing settings / no successful poll yet read as None."""
-    params = make_full_parameters()
-    params.pop("hot_tank_min_temp")
-    params["hot_tank_max_temp"] = 140.0          # plain °F float
-    device = make_device(parameters=params)
+    """No poll snapshot yet: everything reads None (never the parameters)."""
+    device = make_device(parameters=make_full_parameters())
     mock_coordinator.data = make_coordinator_data(devices={MOCK_DEVICE_ID: device})
-    mock_coordinator.last_poll_ok = None
     entity = _make_number(HotTankTargetTemperature, mock_coordinator)
     entity.hass = hass
     from homeassistant.util.unit_system import METRIC_SYSTEM
     hass.config.units = METRIC_SYSTEM
-    attrs = entity.extra_state_attributes
-    assert attrs["hot_tank_min_temp"] is None
-    assert attrs["hot_tank_max_temp"] == 60.0
-    assert attrs["last_poll"] is None
+    assert entity.extra_state_attributes == {
+        "polled_target": None,
+        "hot_tank_min_temp": None,
+        "hot_tank_max_temp": None,
+        "data_acquired_at": None,
+    }
 
 
 # ---------------------------------------------------------------------------

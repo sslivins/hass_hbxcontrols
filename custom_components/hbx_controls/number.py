@@ -19,7 +19,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
-from .coordinator import HBXControlsDataUpdateCoordinator
+from .coordinator import ACQUIRED_KEY, HBXControlsDataUpdateCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -353,8 +353,8 @@ class HotTankTargetTemperature(CoordinatorEntity, NumberEntity):
     _attr_device_class = NumberDeviceClass.TEMPERATURE
     _attr_mode = NumberMode.BOX
     _attr_icon = "mdi:thermometer"
-    # last_poll changes every poll: keep it out of the recorder
-    _unrecorded_attributes = frozenset({"last_poll"})
+    # data_acquired_at changes every poll: keep it out of the recorder
+    _unrecorded_attributes = frozenset({"data_acquired_at"})
 
     def __init__(
         self,
@@ -418,22 +418,26 @@ class HotTankTargetTemperature(CoordinatorEntity, NumberEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """The two settings a write changes, and the time of the last
-        successful poll, so automations can verify a write (min and max
-        are set separately; the state is the computed target)."""
+        """The polled target and the two settings a write changes (min and
+        max are set separately; the state is the computed target), with
+        the time they were acquired, so automations can verify a write.
+
+        These come from the last poll only, never from an optimistic
+        override, and ``data_acquired_at`` is taken when the device request
+        started, so it is never later than the moment the values were read.
+        """
         device = (self.coordinator.data or {}).get("devices", {}).get(
             self._device_id
         ) or {}
-        parameters = device.get("parameters", {})
-        last = getattr(self.coordinator, "last_poll_ok", None)
+        snap = device.get(ACQUIRED_KEY) or {}
+        at = snap.get("at")
         return {
-            "hot_tank_min_temp": self._display_temp(
-                parameters.get("hot_tank_min_temp")
+            "polled_target": self._display_temp(
+                snap.get("target_temperature_tank")
             ),
-            "hot_tank_max_temp": self._display_temp(
-                parameters.get("hot_tank_max_temp")
-            ),
-            "last_poll": last.isoformat() if isinstance(last, datetime) else None,
+            "hot_tank_min_temp": self._display_temp(snap.get("hot_tank_min_temp")),
+            "hot_tank_max_temp": self._display_temp(snap.get("hot_tank_max_temp")),
+            "data_acquired_at": at.isoformat() if isinstance(at, datetime) else None,
         }
 
     @property
