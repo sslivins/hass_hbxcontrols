@@ -363,6 +363,12 @@ class HBXControlsDataUpdateCoordinator(DataUpdateCoordinator):
         # UTC time of the last successful cloud poll (completion).
         self.last_poll_ok = None
 
+        # Hot-tank setting writes: device_id -> {"at": UTC datetime the
+        # last target/min/max write was dispatched, "seq": writes since
+        # start}. Same clock as the acquisition time of the polled
+        # snapshot, so a write can be confirmed without comparing clocks.
+        self._tank_writes: dict[str, dict[str, Any]] = {}
+
         super().__init__(
             hass,
             _LOGGER,
@@ -370,6 +376,25 @@ class HBXControlsDataUpdateCoordinator(DataUpdateCoordinator):
             name=DOMAIN,
             update_interval=timedelta(seconds=scan_interval),
         )
+
+    def note_tank_write(self, device_id: str) -> None:
+        """Record that a hot-tank target/min/max write is about to go out.
+
+        Called before the cloud request, so the time is never earlier than
+        the write could have reached the device; the sequence lets a caller
+        tell its own write from an older stamp (it restarts at 0 with HA).
+        """
+        rec = self._tank_writes.get(device_id) or {"seq": 0}
+        self._tank_writes[device_id] = {
+            "at": dt_util.utcnow(),
+            "seq": int(rec["seq"]) + 1,
+        }
+        if self.data:
+            self.async_update_listeners()
+
+    def tank_write(self, device_id: str) -> dict[str, Any]:
+        """The last hot-tank write record ({} if none since start)."""
+        return dict(self._tank_writes.get(device_id) or {})
 
     @property
     def override_ttl(self) -> float:

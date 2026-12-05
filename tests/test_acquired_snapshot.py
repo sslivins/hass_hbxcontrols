@@ -167,3 +167,78 @@ async def test_failed_poll_keeps_the_previous_snapshot_time(
 
 def test_acquired_time_is_unrecorded():
     assert "data_acquired_at" in HotTankTargetTemperature._unrecorded_attributes
+
+
+async def test_write_stamp_is_taken_before_the_request_on_the_ha_clock(
+    hass: HomeAssistant, mock_config_entry
+):
+    """Each target/min/max write stamps target_written_at before the cloud
+    request goes out (so a later snapshot can be compared on one clock) and
+    bumps target_write_seq, even if the request then fails."""
+    import pytest
+    from custom_components.hbx_controls.number import (
+        HotTankMaxTemperature,
+        HotTankMinTemperature,
+    )
+
+    coordinator = HBXControlsDataUpdateCoordinator(hass, mock_config_entry)
+    coordinator.async_set_updated_data = lambda data: None
+    coordinator.async_request_refresh = AsyncMock()
+    clock = _Clock(T0)
+    await _poll(coordinator, _helper(82.0, 82.0), clock, request_s=1)
+    entity = _entity(hass, coordinator)
+    attrs = entity.extra_state_attributes
+    assert (attrs["target_written_at"], attrs["target_write_seq"]) == (None, 0)
+
+    seen = []
+    writer = AsyncMock()
+
+    async def slow_min(_t):
+        seen.append(entity.extra_state_attributes["target_written_at"])
+        clock.t += timedelta(seconds=20)          # request in flight
+
+    writer.set_hot_tank_min_temp = AsyncMock(side_effect=slow_min)
+    writer.set_hot_tank_max_temp = AsyncMock(side_effect=RuntimeError("cloud"))
+    clock.t = T0 + timedelta(seconds=100)
+    with patch("custom_components.hbx_controls.number.SensorlinxDevice",
+               return_value=writer), \
+         patch("homeassistant.util.dt.utcnow", clock):
+        with pytest.raises(RuntimeError):
+            await entity.async_set_native_value(95.0)
+        stamp = T0 + timedelta(seconds=100)
+        assert seen == [stamp.isoformat()]        # stamped before the call
+        attrs = entity.extra_state_attributes
+        assert attrs["target_written_at"] == stamp.isoformat()
+        assert attrs["target_write_seq"] == 1
+
+        writer.set_hot_tank_min_temp = AsyncMock()
+        writer.set_hot_tank_max_temp = AsyncMock()
+        device = coordinator.data["devices"][MOCK_DEVICE_ID]
+        for i, cls in enumerate((HotTankMinTemperature, HotTankMaxTemperature)):
+            other = cls(coordinator, MOCK_DEVICE_ID, device, MOCK_BUILDING_ID)
+            other.hass = hass
+            clock.t = T0 + timedelta(seconds=200 + i)
+            await other.async_set_native_value(90.0)
+            attrs = entity.extra_state_attributes
+            assert attrs["target_write_seq"] == 2 + i
+            assert attrs["target_written_at"] == clock.t.isoformat()
+
+
+async def test_write_stamp_is_per_device_and_survives_polls(
+    hass: HomeAssistant, mock_config_entry
+):
+    coordinator = HBXControlsDataUpdateCoordinator(hass, mock_config_entry)
+    clock = _Clock(T0)
+    with patch("homeassistant.util.dt.utcnow", clock):
+        coordinator.note_tank_write("other-device")
+    await _poll(coordinator, _helper(82.0, 82.0), clock, request_s=1)
+    attrs = _entity(hass, coordinator).extra_state_attributes
+    assert (attrs["target_written_at"], attrs["target_write_seq"]) == (None, 0)
+    stamp = clock.t
+    with patch("homeassistant.util.dt.utcnow", clock):
+        coordinator.note_tank_write(MOCK_DEVICE_ID)
+    clock.t = T0 + timedelta(seconds=60)
+    await _poll(coordinator, _helper(82.0, 82.0), clock, request_s=1)
+    attrs = _entity(hass, coordinator).extra_state_attributes
+    assert attrs["target_written_at"] == stamp.isoformat()
+    assert attrs["target_write_seq"] == 1
