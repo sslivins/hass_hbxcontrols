@@ -431,8 +431,18 @@ class HotTankTargetTemperature(CoordinatorEntity, NumberEntity):
         ) or {}
         snap = device.get(ACQUIRED_KEY) or {}
         at = snap.get("at")
-        wr = self.coordinator.tank_write(self._device_id)
-        wat = wr.get("at")
+        writes = {}
+        for kind, rec in self.coordinator.tank_writes(self._device_id).items():
+            wat = rec.get("at")
+            writes[kind] = {
+                "seq": int(rec.get("seq") or 0),
+                "written_at": (
+                    wat.isoformat() if isinstance(wat, datetime) else None
+                ),
+                "kind": kind,
+                "value": self._display_temp(rec.get("value")),
+                "ok": rec.get("ok"),
+            }
         return {
             "polled_target": self._display_temp(
                 snap.get("target_temperature_tank")
@@ -440,11 +450,11 @@ class HotTankTargetTemperature(CoordinatorEntity, NumberEntity):
             "hot_tank_min_temp": self._display_temp(snap.get("hot_tank_min_temp")),
             "hot_tank_max_temp": self._display_temp(snap.get("hot_tank_max_temp")),
             "data_acquired_at": at.isoformat() if isinstance(at, datetime) else None,
-            # last target/min/max write dispatched from HA (this clock)
-            "target_written_at": (
-                wat.isoformat() if isinstance(wat, datetime) else None
-            ),
-            "target_write_seq": int(wr.get("seq") or 0),
+            # the last hot-tank write of each kind sent from HA: sequence,
+            # when it was dispatched (this clock, before the request),
+            # value (HA's unit) and outcome (None = in flight)
+            "last_target_write": writes,
+            "target_write_seq": self.coordinator.tank_write_seq(self._device_id),
         }
 
     @property
@@ -474,10 +484,18 @@ class HotTankTargetTemperature(CoordinatorEntity, NumberEntity):
             self._device_id,
         )
         temp = Temperature(value, "F")
-        self.coordinator.note_tank_write(self._device_id)
-        # When outdoor reset is off, min and max must be the same
-        await device_helper.set_hot_tank_min_temp(temp)
-        await device_helper.set_hot_tank_max_temp(temp)
+        coord, dev = self.coordinator, self._device_id
+
+        async def pair() -> None:
+            # When outdoor reset is off, min and max must be the same
+            await coord.tracked_tank_write(
+                dev, "min", temp, lambda: device_helper.set_hot_tank_min_temp(temp)
+            )
+            await coord.tracked_tank_write(
+                dev, "max", temp, lambda: device_helper.set_hot_tank_max_temp(temp)
+            )
+
+        await coord.tracked_tank_write(dev, "target", temp, pair)
         self.coordinator.set_parameter_override(
             self._device_id,
             {
@@ -573,8 +591,10 @@ class HotTankMinTemperature(CoordinatorEntity, NumberEntity):
             self._device_id,
         )
         temp = Temperature(value, "F")
-        self.coordinator.note_tank_write(self._device_id)
-        await device_helper.set_hot_tank_min_temp(temp)
+        await self.coordinator.tracked_tank_write(
+            self._device_id, "min", temp,
+            lambda: device_helper.set_hot_tank_min_temp(temp),
+        )
         self.coordinator.set_parameter_override(
             self._device_id, {"hot_tank_min_temp": temp}
         )
@@ -665,8 +685,10 @@ class HotTankMaxTemperature(CoordinatorEntity, NumberEntity):
             self._device_id,
         )
         temp = Temperature(value, "F")
-        self.coordinator.note_tank_write(self._device_id)
-        await device_helper.set_hot_tank_max_temp(temp)
+        await self.coordinator.tracked_tank_write(
+            self._device_id, "max", temp,
+            lambda: device_helper.set_hot_tank_max_temp(temp),
+        )
         self.coordinator.set_parameter_override(
             self._device_id, {"hot_tank_max_temp": temp}
         )

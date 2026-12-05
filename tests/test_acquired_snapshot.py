@@ -169,76 +169,144 @@ def test_acquired_time_is_unrecorded():
     assert "data_acquired_at" in HotTankTargetTemperature._unrecorded_attributes
 
 
-async def test_write_stamp_is_taken_before_the_request_on_the_ha_clock(
-    hass: HomeAssistant, mock_config_entry
-):
-    """Each target/min/max write stamps target_written_at before the cloud
-    request goes out (so a later snapshot can be compared on one clock) and
-    bumps target_write_seq, even if the request then fails."""
-    import pytest
+def _writer_entities(hass, coordinator):
     from custom_components.hbx_controls.number import (
         HotTankMaxTemperature,
         HotTankMinTemperature,
     )
+    device = coordinator.data["devices"][MOCK_DEVICE_ID]
+    out = []
+    for cls in (HotTankMinTemperature, HotTankMaxTemperature):
+        e = cls(coordinator, MOCK_DEVICE_ID, device, MOCK_BUILDING_ID)
+        e.hass = hass
+        out.append(e)
+    return out
 
+
+async def _ready(hass, mock_config_entry):
     coordinator = HBXControlsDataUpdateCoordinator(hass, mock_config_entry)
     coordinator.async_set_updated_data = lambda data: None
     coordinator.async_request_refresh = AsyncMock()
     clock = _Clock(T0)
     await _poll(coordinator, _helper(82.0, 82.0), clock, request_s=1)
-    entity = _entity(hass, coordinator)
+    return coordinator, clock, _entity(hass, coordinator)
+
+
+async def test_write_records_are_stamped_before_the_request_with_outcome(
+    hass: HomeAssistant, mock_config_entry
+):
+    """Each write is recorded per kind before the cloud request goes out
+    (HA clock, so a later snapshot can be compared on one clock), in
+    flight (ok None) until the request returns, then ok True/False."""
+    import pytest
+
+    coordinator, clock, entity = await _ready(hass, mock_config_entry)
     attrs = entity.extra_state_attributes
-    assert (attrs["target_written_at"], attrs["target_write_seq"]) == (None, 0)
+    assert (attrs["last_target_write"], attrs["target_write_seq"]) == ({}, 0)
 
     seen = []
     writer = AsyncMock()
 
     async def slow_min(_t):
-        seen.append(entity.extra_state_attributes["target_written_at"])
+        seen.append(entity.extra_state_attributes["last_target_write"])
         clock.t += timedelta(seconds=20)          # request in flight
 
     writer.set_hot_tank_min_temp = AsyncMock(side_effect=slow_min)
     writer.set_hot_tank_max_temp = AsyncMock(side_effect=RuntimeError("cloud"))
     clock.t = T0 + timedelta(seconds=100)
+    t100, t120 = clock.t.isoformat(), (clock.t + timedelta(seconds=20)).isoformat()
     with patch("custom_components.hbx_controls.number.SensorlinxDevice",
                return_value=writer), \
          patch("homeassistant.util.dt.utcnow", clock):
         with pytest.raises(RuntimeError):
             await entity.async_set_native_value(95.0)
-        stamp = T0 + timedelta(seconds=100)
-        assert seen == [stamp.isoformat()]        # stamped before the call
+        # while MIN was in flight: target and min stamped, outcome unknown
+        assert seen == [{
+            "target": {"seq": 1, "written_at": t100, "kind": "target",
+                       "value": 35.0, "ok": None},
+            "min": {"seq": 2, "written_at": t100, "kind": "min",
+                    "value": 35.0, "ok": None},
+        }]
         attrs = entity.extra_state_attributes
-        assert attrs["target_written_at"] == stamp.isoformat()
-        assert attrs["target_write_seq"] == 1
+        assert attrs["target_write_seq"] == 3
+        assert attrs["last_target_write"] == {
+            "target": {"seq": 1, "written_at": t100, "kind": "target",
+                       "value": 35.0, "ok": False},
+            "min": {"seq": 2, "written_at": t100, "kind": "min",
+                    "value": 35.0, "ok": True},
+            "max": {"seq": 3, "written_at": t120, "kind": "max",
+                    "value": 35.0, "ok": False},
+        }
 
         writer.set_hot_tank_min_temp = AsyncMock()
         writer.set_hot_tank_max_temp = AsyncMock()
-        device = coordinator.data["devices"][MOCK_DEVICE_ID]
-        for i, cls in enumerate((HotTankMinTemperature, HotTankMaxTemperature)):
-            other = cls(coordinator, MOCK_DEVICE_ID, device, MOCK_BUILDING_ID)
-            other.hass = hass
+        for i, other in enumerate(_writer_entities(hass, coordinator)):
             clock.t = T0 + timedelta(seconds=200 + i)
             await other.async_set_native_value(90.0)
+            kind = ("min", "max")[i]
             attrs = entity.extra_state_attributes
-            assert attrs["target_write_seq"] == 2 + i
-            assert attrs["target_written_at"] == clock.t.isoformat()
+            assert attrs["target_write_seq"] == 4 + i
+            assert attrs["last_target_write"][kind] == {
+                "seq": 4 + i, "written_at": clock.t.isoformat(), "kind": kind,
+                "value": 32.2, "ok": True,
+            }
+        # a min/max write on its own doesn't touch the pair record
+        assert attrs["last_target_write"]["target"]["seq"] == 1
 
 
-async def test_write_stamp_is_per_device_and_survives_polls(
+async def test_failed_restore_after_a_raise_leaves_no_normal_ack(
+    hass: HomeAssistant, mock_config_entry
+):
+    """Raise to 35 accepted, then a restore to 27.8 rejected on MIN: the
+    records say so per kind - no field carries an accepted 27.8."""
+    import pytest
+
+    coordinator, clock, entity = await _ready(hass, mock_config_entry)
+    writer = AsyncMock()
+    with patch("custom_components.hbx_controls.number.SensorlinxDevice",
+               return_value=writer), \
+         patch("homeassistant.util.dt.utcnow", clock):
+        await entity.async_set_native_value(95.0)          # seq 1-3, ok
+        writer.set_hot_tank_min_temp = AsyncMock(side_effect=RuntimeError("409"))
+        clock.t = T0 + timedelta(seconds=60)
+        with pytest.raises(RuntimeError):
+            await entity.async_set_native_value(82.0)      # seq 4-5, failed
+    w = entity.extra_state_attributes["last_target_write"]
+    assert (w["target"]["seq"], w["target"]["value"], w["target"]["ok"]) == (4, 27.8, False)
+    assert (w["min"]["seq"], w["min"]["value"], w["min"]["ok"]) == (5, 27.8, False)
+    assert (w["max"]["seq"], w["max"]["value"], w["max"]["ok"]) == (3, 35.0, True)
+    assert writer.set_hot_tank_max_temp.await_count == 1   # not attempted again
+
+
+async def test_late_outcome_of_an_older_write_is_ignored(
+    hass: HomeAssistant, mock_config_entry
+):
+    coordinator, clock, entity = await _ready(hass, mock_config_entry)
+    with patch("homeassistant.util.dt.utcnow", clock):
+        old = coordinator.begin_tank_write(MOCK_DEVICE_ID, "min", Temperature(95.0, "F"))
+        new = coordinator.begin_tank_write(MOCK_DEVICE_ID, "min", Temperature(82.0, "F"))
+        coordinator.end_tank_write(MOCK_DEVICE_ID, "min", old, True)
+    rec = entity.extra_state_attributes["last_target_write"]["min"]
+    assert (rec["seq"], rec["value"], rec["ok"]) == (new, 27.8, None)
+
+
+async def test_write_records_are_per_device_and_survive_polls(
     hass: HomeAssistant, mock_config_entry
 ):
     coordinator = HBXControlsDataUpdateCoordinator(hass, mock_config_entry)
     clock = _Clock(T0)
     with patch("homeassistant.util.dt.utcnow", clock):
-        coordinator.note_tank_write("other-device")
+        coordinator.begin_tank_write("other-device", "min", Temperature(95.0, "F"))
     await _poll(coordinator, _helper(82.0, 82.0), clock, request_s=1)
     attrs = _entity(hass, coordinator).extra_state_attributes
-    assert (attrs["target_written_at"], attrs["target_write_seq"]) == (None, 0)
+    assert (attrs["last_target_write"], attrs["target_write_seq"]) == ({}, 0)
     stamp = clock.t
     with patch("homeassistant.util.dt.utcnow", clock):
-        coordinator.note_tank_write(MOCK_DEVICE_ID)
+        seq = coordinator.begin_tank_write(MOCK_DEVICE_ID, "max", Temperature(82.0, "F"))
+        coordinator.end_tank_write(MOCK_DEVICE_ID, "max", seq, True)
     clock.t = T0 + timedelta(seconds=60)
     await _poll(coordinator, _helper(82.0, 82.0), clock, request_s=1)
     attrs = _entity(hass, coordinator).extra_state_attributes
-    assert attrs["target_written_at"] == stamp.isoformat()
+    assert attrs["last_target_write"]["max"]["written_at"] == stamp.isoformat()
+    assert attrs["last_target_write"]["max"]["ok"] is True
     assert attrs["target_write_seq"] == 1

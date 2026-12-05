@@ -363,11 +363,15 @@ class HBXControlsDataUpdateCoordinator(DataUpdateCoordinator):
         # UTC time of the last successful cloud poll (completion).
         self.last_poll_ok = None
 
-        # Hot-tank setting writes: device_id -> {"at": UTC datetime the
-        # last target/min/max write was dispatched, "seq": writes since
-        # start}. Same clock as the acquisition time of the polled
-        # snapshot, so a write can be confirmed without comparing clocks.
-        self._tank_writes: dict[str, dict[str, Any]] = {}
+        # Hot-tank setting writes, per device: the last write of each kind
+        # ("target" = the min+max pair the target entity sends, "min",
+        # "max") as {"seq", "at" (UTC, taken before the cloud request),
+        # "kind", "value" (Temperature), "ok" (None in flight, then
+        # True/False)}, and a counter of writes since start. Same clock as
+        # the polled snapshot's acquisition time, so a write and its
+        # read-back can be compared without comparing clocks.
+        self._tank_writes: dict[str, dict[str, dict[str, Any]]] = {}
+        self._tank_seq: dict[str, int] = {}
 
         super().__init__(
             hass,
@@ -377,24 +381,57 @@ class HBXControlsDataUpdateCoordinator(DataUpdateCoordinator):
             update_interval=timedelta(seconds=scan_interval),
         )
 
-    def note_tank_write(self, device_id: str) -> None:
-        """Record that a hot-tank target/min/max write is about to go out.
+    def begin_tank_write(self, device_id: str, kind: str, value: Any) -> int:
+        """Record that a hot-tank write of ``kind`` is about to go out.
 
         Called before the cloud request, so the time is never earlier than
-        the write could have reached the device; the sequence lets a caller
-        tell its own write from an older stamp (it restarts at 0 with HA).
+        the write could have reached the device. The sequence (per device,
+        restarts at 0 with HA) lets a caller tell its own write from an
+        older one. Returns the write's sequence number.
         """
-        rec = self._tank_writes.get(device_id) or {"seq": 0}
-        self._tank_writes[device_id] = {
+        seq = self._tank_seq.get(device_id, 0) + 1
+        self._tank_seq[device_id] = seq
+        self._tank_writes.setdefault(device_id, {})[kind] = {
+            "seq": seq,
             "at": dt_util.utcnow(),
-            "seq": int(rec["seq"]) + 1,
+            "kind": kind,
+            "value": value,
+            "ok": None,
         }
         if self.data:
             self.async_update_listeners()
+        return seq
 
-    def tank_write(self, device_id: str) -> dict[str, Any]:
-        """The last hot-tank write record ({} if none since start)."""
-        return dict(self._tank_writes.get(device_id) or {})
+    def end_tank_write(self, device_id: str, kind: str, seq: int, ok: bool) -> None:
+        """Record the outcome of write ``seq`` (if it's still the last of
+        its kind): ok = the cloud accepted the request."""
+        rec = self._tank_writes.get(device_id, {}).get(kind)
+        if rec is not None and rec["seq"] == seq:
+            rec["ok"] = bool(ok)
+            if self.data:
+                self.async_update_listeners()
+
+    async def tracked_tank_write(
+        self, device_id: str, kind: str, value: Any, request
+    ) -> None:
+        """Run ``request()`` (an awaitable factory) as a recorded write."""
+        seq = self.begin_tank_write(device_id, kind, value)
+        try:
+            await request()
+        except BaseException:
+            self.end_tank_write(device_id, kind, seq, False)
+            raise
+        self.end_tank_write(device_id, kind, seq, True)
+
+    def tank_writes(self, device_id: str) -> dict[str, dict[str, Any]]:
+        """The last write of each kind ({} if none since start)."""
+        return {
+            k: dict(v) for k, v in (self._tank_writes.get(device_id) or {}).items()
+        }
+
+    def tank_write_seq(self, device_id: str) -> int:
+        """Writes to this device's hot-tank settings since start."""
+        return int(self._tank_seq.get(device_id, 0))
 
     @property
     def override_ttl(self) -> float:
