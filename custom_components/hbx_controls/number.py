@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from typing import Any
 
 from pysensorlinx.sensorlinx import SensorlinxDevice, Temperature, TemperatureDelta
@@ -18,7 +19,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
-from .coordinator import HBXControlsDataUpdateCoordinator
+from .coordinator import ACQUIRED_KEY, HBXControlsDataUpdateCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -352,6 +353,8 @@ class HotTankTargetTemperature(CoordinatorEntity, NumberEntity):
     _attr_device_class = NumberDeviceClass.TEMPERATURE
     _attr_mode = NumberMode.BOX
     _attr_icon = "mdi:thermometer"
+    # data_acquired_at changes every poll: keep it out of the recorder
+    _unrecorded_attributes = frozenset({"data_acquired_at"})
 
     def __init__(
         self,
@@ -396,6 +399,67 @@ class HotTankTargetTemperature(CoordinatorEntity, NumberEntity):
         parameters = device.get("parameters", {})
         return parameters.get("target_temperature_tank")
 
+    def _display_temp(self, value: Any) -> float | None:
+        """A min/max setting in HA's temperature unit (the entity state is
+        converted by HA; attributes are not)."""
+        if value is None:
+            return None
+        if isinstance(value, Temperature):
+            celsius, fahrenheit = value.to_celsius(), value.to_fahrenheit()
+        else:
+            try:
+                fahrenheit = float(value)
+            except (TypeError, ValueError):
+                return None
+            celsius = (fahrenheit - 32) * 5 / 9
+        if self.hass.config.units.temperature_unit == UnitOfTemperature.CELSIUS:
+            return round(celsius, 1)
+        return round(fahrenheit, 1)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """The polled target and the two settings a write changes (min and
+        max are set separately; the state is the computed target), with
+        the time they were acquired, so automations can verify a write.
+
+        These come from the last poll only, never from an optimistic
+        override, and ``data_acquired_at`` is taken when the device request
+        started, so it is never later than the moment the values were read.
+        """
+        device = (self.coordinator.data or {}).get("devices", {}).get(
+            self._device_id
+        ) or {}
+        snap = device.get(ACQUIRED_KEY) or {}
+        at = snap.get("at")
+        writes = {}
+        for kind, rec in self.coordinator.tank_writes(self._device_id).items():
+            wat = rec.get("at")
+            writes[kind] = {
+                "seq": int(rec.get("seq") or 0),
+                "written_at": (
+                    wat.isoformat() if isinstance(wat, datetime) else None
+                ),
+                "kind": kind,
+                "value": self._display_temp(rec.get("value")),
+                "ok": rec.get("ok"),
+            }
+        return {
+            "polled_target": self._display_temp(
+                snap.get("target_temperature_tank")
+            ),
+            "hot_tank_min_temp": self._display_temp(snap.get("hot_tank_min_temp")),
+            "hot_tank_max_temp": self._display_temp(snap.get("hot_tank_max_temp")),
+            "data_acquired_at": at.isoformat() if isinstance(at, datetime) else None,
+            # the stage relays and the backup from the same poll (the
+            # binary sensors are separate entities, published apart)
+            "polled_relays": dict(snap.get("relays") or {}),
+            # the last hot-tank write of each kind sent from HA: sequence,
+            # when it was dispatched (this clock, before the request),
+            # value (HA's unit) and outcome (None = in flight)
+            "last_target_write": writes,
+            "target_write_seq": self.coordinator.tank_write_seq(self._device_id),
+        }
+
     @property
     def available(self) -> bool:
         """Return if entity is available (only when outdoor reset is off)."""
@@ -423,9 +487,18 @@ class HotTankTargetTemperature(CoordinatorEntity, NumberEntity):
             self._device_id,
         )
         temp = Temperature(value, "F")
-        # When outdoor reset is off, min and max must be the same
-        await device_helper.set_hot_tank_min_temp(temp)
-        await device_helper.set_hot_tank_max_temp(temp)
+        coord, dev = self.coordinator, self._device_id
+
+        async def pair() -> None:
+            # When outdoor reset is off, min and max must be the same
+            await coord.tracked_tank_write(
+                dev, "min", temp, lambda: device_helper.set_hot_tank_min_temp(temp)
+            )
+            await coord.tracked_tank_write(
+                dev, "max", temp, lambda: device_helper.set_hot_tank_max_temp(temp)
+            )
+
+        await coord.tracked_tank_write(dev, "target", temp, pair)
         self.coordinator.set_parameter_override(
             self._device_id,
             {
@@ -521,7 +594,10 @@ class HotTankMinTemperature(CoordinatorEntity, NumberEntity):
             self._device_id,
         )
         temp = Temperature(value, "F")
-        await device_helper.set_hot_tank_min_temp(temp)
+        await self.coordinator.tracked_tank_write(
+            self._device_id, "min", temp,
+            lambda: device_helper.set_hot_tank_min_temp(temp),
+        )
         self.coordinator.set_parameter_override(
             self._device_id, {"hot_tank_min_temp": temp}
         )
@@ -612,7 +688,10 @@ class HotTankMaxTemperature(CoordinatorEntity, NumberEntity):
             self._device_id,
         )
         temp = Temperature(value, "F")
-        await device_helper.set_hot_tank_max_temp(temp)
+        await self.coordinator.tracked_tank_write(
+            self._device_id, "max", temp,
+            lambda: device_helper.set_hot_tank_max_temp(temp),
+        )
         self.coordinator.set_parameter_override(
             self._device_id, {"hot_tank_max_temp": temp}
         )

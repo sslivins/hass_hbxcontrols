@@ -34,6 +34,8 @@ async def hass(tmp_path):
     hass.config_entries.async_reload = AsyncMock()
     hass.config_entries.async_forward_entry_setups = AsyncMock()
     hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
+    # Newer HA registries await this while loading.
+    hass.config_entries.async_wait_initialized = AsyncMock()
     hass.states = MagicMock()
     hass.bus = MagicMock()
     hass.bus.async_listen_once = MagicMock()

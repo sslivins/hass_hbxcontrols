@@ -22,10 +22,55 @@ from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .const import CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
+
+# Device key holding the polled hot-tank values and when they were acquired.
+ACQUIRED_KEY = "acquired"
+ACQUIRED_PARAMS = ("target_temperature_tank", "hot_tank_min_temp", "hot_tank_max_temp")
+
+
+def _flag(value: Any) -> bool | None:
+    """A relay's polled state: True/False, or None when it isn't one."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value)
+    return None
+
+
+def _relay_key(title: Any) -> str:
+    """Stage title -> key, as in the stage entities' ids ("Stage 1" ->
+    "stage_1")."""
+    return str(title or "stage").lower().replace(" ", "_")
+
+
+def _polled_relays(parameters: dict[str, Any]) -> dict[str, bool | None]:
+    """The heat-pump stage relays and the backup, as this poll read them
+    (None: not readable). Taken with the hot-tank values so a reader gets
+    one poll's relays and its acquisition time together."""
+    relays: dict[str, bool | None] = {}
+    for stage in parameters.get("heatpump_stages") or []:
+        if isinstance(stage, dict):
+            relays[_relay_key(stage.get("title"))] = _flag(stage.get("activated"))
+    backup = parameters.get("backup_state")
+    relays["backup"] = (
+        _flag(backup.get("activated")) if isinstance(backup, dict) else None
+    )
+    return relays
+
+
+def _acquired_snapshot(parameters: dict[str, Any], acquired_at) -> dict[str, Any]:
+    """The hot-tank values and the stage/backup relays exactly as polled,
+    with the (conservative) acquisition time: when the device request
+    started."""
+    snap = {key: parameters.get(key) for key in ACQUIRED_PARAMS}
+    snap["relays"] = _polled_relays(parameters)
+    snap["at"] = acquired_at
+    return snap
 
 
 async def _extract_eco_parameters(device_helper, device: dict) -> dict[str, Any]:
@@ -347,12 +392,78 @@ class HBXControlsDataUpdateCoordinator(DataUpdateCoordinator):
         # cloud confirms it (poll matches) or the window (TTL) expires.
         self._overrides: dict[str, dict[str, tuple[Any, float]]] = {}
 
+        # UTC time of the last successful cloud poll (completion).
+        self.last_poll_ok = None
+
+        # Hot-tank setting writes, per device: the last write of each kind
+        # ("target" = the min+max pair the target entity sends, "min",
+        # "max") as {"seq", "at" (UTC, taken before the cloud request),
+        # "kind", "value" (Temperature), "ok" (None in flight, then
+        # True/False)}, and a counter of writes since start. Same clock as
+        # the polled snapshot's acquisition time, so a write and its
+        # read-back can be compared without comparing clocks.
+        self._tank_writes: dict[str, dict[str, dict[str, Any]]] = {}
+        self._tank_seq: dict[str, int] = {}
+
         super().__init__(
             hass,
             _LOGGER,
+            config_entry=entry,
             name=DOMAIN,
             update_interval=timedelta(seconds=scan_interval),
         )
+
+    def begin_tank_write(self, device_id: str, kind: str, value: Any) -> int:
+        """Record that a hot-tank write of ``kind`` is about to go out.
+
+        Called before the cloud request, so the time is never earlier than
+        the write could have reached the device. The sequence (per device,
+        restarts at 0 with HA) lets a caller tell its own write from an
+        older one. Returns the write's sequence number.
+        """
+        seq = self._tank_seq.get(device_id, 0) + 1
+        self._tank_seq[device_id] = seq
+        self._tank_writes.setdefault(device_id, {})[kind] = {
+            "seq": seq,
+            "at": dt_util.utcnow(),
+            "kind": kind,
+            "value": value,
+            "ok": None,
+        }
+        if self.data:
+            self.async_update_listeners()
+        return seq
+
+    def end_tank_write(self, device_id: str, kind: str, seq: int, ok: bool) -> None:
+        """Record the outcome of write ``seq`` (if it's still the last of
+        its kind): ok = the cloud accepted the request."""
+        rec = self._tank_writes.get(device_id, {}).get(kind)
+        if rec is not None and rec["seq"] == seq:
+            rec["ok"] = bool(ok)
+            if self.data:
+                self.async_update_listeners()
+
+    async def tracked_tank_write(
+        self, device_id: str, kind: str, value: Any, request
+    ) -> None:
+        """Run ``request()`` (an awaitable factory) as a recorded write."""
+        seq = self.begin_tank_write(device_id, kind, value)
+        try:
+            await request()
+        except BaseException:
+            self.end_tank_write(device_id, kind, seq, False)
+            raise
+        self.end_tank_write(device_id, kind, seq, True)
+
+    def tank_writes(self, device_id: str) -> dict[str, dict[str, Any]]:
+        """The last write of each kind ({} if none since start)."""
+        return {
+            k: dict(v) for k, v in (self._tank_writes.get(device_id) or {}).items()
+        }
+
+    def tank_write_seq(self, device_id: str) -> int:
+        """Writes to this device's hot-tank settings since start."""
+        return int(self._tank_seq.get(device_id, 0))
 
     @property
     def override_ttl(self) -> float:
@@ -479,6 +590,9 @@ class HBXControlsDataUpdateCoordinator(DataUpdateCoordinator):
             for building in buildings:
                 building_id = building.get("id")
                 _LOGGER.debug("Fetching devices for building: %s", building_id)
+                # Taken before the request goes out, so it is never later
+                # than the moment the cloud read these values.
+                acquired_at = dt_util.utcnow()
                 try:
                     building_devices = await self.sensorlinx.get_devices(building_id)
                 except Exception as building_exc:  # noqa: BLE001
@@ -525,6 +639,12 @@ class HBXControlsDataUpdateCoordinator(DataUpdateCoordinator):
 
                     device["parameters"] = parameters
                     device["building_id"] = building_id
+                    # The polled values with their acquisition time, kept
+                    # apart from ``parameters`` so optimistic overrides
+                    # never change them.
+                    device[ACQUIRED_KEY] = _acquired_snapshot(
+                        parameters, acquired_at
+                    )
                     devices[device_id] = device
 
             _wire_via_device_links(devices)
@@ -561,6 +681,7 @@ class HBXControlsDataUpdateCoordinator(DataUpdateCoordinator):
                         building_id, weather_exc,
                     )
 
+            self.last_poll_ok = dt_util.utcnow()
             _LOGGER.debug(
                 "Data update complete: profile=%s, buildings=%d, devices=%d, weather=%d",
                 bool(profile), len(buildings), len(devices), len(weather),
