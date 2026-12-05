@@ -450,6 +450,9 @@ class HotTankTargetTemperature(CoordinatorEntity, NumberEntity):
             "hot_tank_min_temp": self._display_temp(snap.get("hot_tank_min_temp")),
             "hot_tank_max_temp": self._display_temp(snap.get("hot_tank_max_temp")),
             "data_acquired_at": at.isoformat() if isinstance(at, datetime) else None,
+            # the stage relays and the backup from the same poll (the
+            # binary sensors are separate entities, published apart)
+            "polled_relays": dict(snap.get("relays") or {}),
             # the last hot-tank write of each kind sent from HA: sequence,
             # when it was dispatched (this clock, before the request),
             # value (HA's unit) and outcome (None = in flight)

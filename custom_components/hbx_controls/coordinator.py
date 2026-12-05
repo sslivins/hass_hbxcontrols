@@ -33,10 +33,42 @@ ACQUIRED_KEY = "acquired"
 ACQUIRED_PARAMS = ("target_temperature_tank", "hot_tank_min_temp", "hot_tank_max_temp")
 
 
+def _flag(value: Any) -> bool | None:
+    """A relay's polled state: True/False, or None when it isn't one."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value)
+    return None
+
+
+def _relay_key(title: Any) -> str:
+    """Stage title -> key, as in the stage entities' ids ("Stage 1" ->
+    "stage_1")."""
+    return str(title or "stage").lower().replace(" ", "_")
+
+
+def _polled_relays(parameters: dict[str, Any]) -> dict[str, bool | None]:
+    """The heat-pump stage relays and the backup, as this poll read them
+    (None: not readable). Taken with the hot-tank values so a reader gets
+    one poll's relays and its acquisition time together."""
+    relays: dict[str, bool | None] = {}
+    for stage in parameters.get("heatpump_stages") or []:
+        if isinstance(stage, dict):
+            relays[_relay_key(stage.get("title"))] = _flag(stage.get("activated"))
+    backup = parameters.get("backup_state")
+    relays["backup"] = (
+        _flag(backup.get("activated")) if isinstance(backup, dict) else None
+    )
+    return relays
+
+
 def _acquired_snapshot(parameters: dict[str, Any], acquired_at) -> dict[str, Any]:
-    """The hot-tank values exactly as polled, with the (conservative)
-    acquisition time: when the device request started."""
+    """The hot-tank values and the stage/backup relays exactly as polled,
+    with the (conservative) acquisition time: when the device request
+    started."""
     snap = {key: parameters.get(key) for key in ACQUIRED_PARAMS}
+    snap["relays"] = _polled_relays(parameters)
     snap["at"] = acquired_at
     return snap
 

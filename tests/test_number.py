@@ -216,6 +216,7 @@ async def test_hot_target_attributes_without_a_snapshot(
         "hot_tank_min_temp": None,
         "hot_tank_max_temp": None,
         "data_acquired_at": None,
+        "polled_relays": {},
         "last_target_write": {},
         "target_write_seq": 0,
     }

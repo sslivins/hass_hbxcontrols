@@ -165,6 +165,55 @@ async def test_failed_poll_keeps_the_previous_snapshot_time(
     assert attrs["data_acquired_at"] == T0.isoformat()
 
 
+async def test_relays_come_with_the_poll_they_were_read_in(
+    hass: HomeAssistant, mock_config_entry
+):
+    """The stage relays and the backup are published inside the target's
+    snapshot, with that poll's data_acquired_at: a reader gets both from
+    one state object, never a new time with an older relay entity."""
+    coordinator = HBXControlsDataUpdateCoordinator(hass, mock_config_entry)
+    coordinator.async_set_updated_data = lambda data: None
+    clock = _Clock(T0)
+    helper = _helper(82.0, 82.0)
+    helper.get_heatpump_stages_state = AsyncMock(return_value=[
+        {"title": "Stage 1", "activated": True, "enabled": True},
+        {"title": "Stage 2", "activated": False, "enabled": True}])
+    helper.get_backup_state = AsyncMock(
+        return_value={"title": "Backup", "activated": False, "enabled": True})
+    await _poll(coordinator, helper, clock, request_s=5)
+    attrs = _entity(hass, coordinator).extra_state_attributes
+    assert attrs["polled_relays"] == {
+        "stage_1": True, "stage_2": False, "backup": False}
+    assert attrs["data_acquired_at"] == T0.isoformat()
+
+    clock.t = T0 + timedelta(seconds=60)
+    helper.get_heatpump_stages_state = AsyncMock(return_value=[
+        {"title": "Stage 1", "activated": True},
+        {"title": "Stage 2", "activated": True}])
+    helper.get_backup_state = AsyncMock(return_value={"activated": "?"})
+    await _poll(coordinator, helper, clock, request_s=5)
+    attrs = _entity(hass, coordinator).extra_state_attributes
+    assert attrs["polled_relays"] == {
+        "stage_1": True, "stage_2": True, "backup": None}
+    assert attrs["data_acquired_at"] == (T0 + timedelta(seconds=60)).isoformat()
+
+
+async def test_unreadable_relays_are_none_not_off(
+    hass: HomeAssistant, mock_config_entry
+):
+    coordinator = HBXControlsDataUpdateCoordinator(hass, mock_config_entry)
+    coordinator.async_set_updated_data = lambda data: None
+    helper = _helper(82.0, 82.0)
+    helper.get_heatpump_stages_state = AsyncMock(
+        return_value=[{"title": "Stage 1", "activated": None},
+                      {"title": "Stage 2", "activated": 2}])
+    helper.get_backup_state = AsyncMock(side_effect=Exception("cloud"))
+    await _poll(coordinator, helper, _Clock(T0), request_s=1)
+    attrs = _entity(hass, coordinator).extra_state_attributes
+    assert attrs["polled_relays"] == {
+        "stage_1": None, "stage_2": None, "backup": None}
+
+
 def test_acquired_time_is_unrecorded():
     assert "data_acquired_at" in HotTankTargetTemperature._unrecorded_attributes
 
