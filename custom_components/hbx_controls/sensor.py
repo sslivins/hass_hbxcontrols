@@ -24,7 +24,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
+from .const import DOMAIN, sw_version_str
 from .coordinator import HBXControlsDataUpdateCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -75,7 +75,7 @@ def _build_device_info(device: dict[str, Any], device_id: str) -> dict[str, Any]
         "name": device.get("name", device_id),
         "manufacturer": "HBX Controls",
         "model": device.get("deviceType") or device.get("type", "Unknown"),
-        "sw_version": parameters.get("firmware_version") or device.get("firmware_version"),
+        "sw_version": sw_version_str(parameters.get("firmware_version") or device.get("firmware_version")),
     }
     if device.get("via_device_id"):
         info["via_device"] = (DOMAIN, device["via_device_id"])

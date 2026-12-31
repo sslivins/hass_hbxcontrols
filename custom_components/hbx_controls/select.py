@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
+from .const import DOMAIN, sw_version_str
 from .coordinator import HBXControlsDataUpdateCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -106,7 +106,7 @@ class HvacModePrioritySelect(CoordinatorEntity, SelectEntity):
             "name": device.get("name", device_id),
             "manufacturer": "SensorLinx",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -185,7 +185,7 @@ class ThmHumidityModeSelect(CoordinatorEntity, SelectEntity):
             "name": device.get("name", device_id),
             "manufacturer": "HBX Controls",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     def _params(self) -> dict | None:

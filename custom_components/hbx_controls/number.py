@@ -18,7 +18,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
+from .const import DOMAIN, sw_version_str
 from .coordinator import ACQUIRED_KEY, HBXControlsDataUpdateCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -377,7 +377,7 @@ class HotTankTargetTemperature(CoordinatorEntity, NumberEntity):
             "name": device.get("name", device_id),
             "manufacturer": "HBX Controls",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -542,7 +542,7 @@ class HotTankMinTemperature(CoordinatorEntity, NumberEntity):
             "name": device.get("name", device_id),
             "manufacturer": "HBX Controls",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -636,7 +636,7 @@ class HotTankMaxTemperature(CoordinatorEntity, NumberEntity):
             "name": device.get("name", device_id),
             "manufacturer": "HBX Controls",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -730,7 +730,7 @@ class HotTankOutdoorReset(CoordinatorEntity, NumberEntity):
             "name": device.get("name", device_id),
             "manufacturer": "HBX Controls",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -822,7 +822,7 @@ class ColdTankTargetTemperature(CoordinatorEntity, NumberEntity):
             "name": device.get("name", device_id),
             "manufacturer": "HBX Controls",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -916,7 +916,7 @@ class ColdTankMinTemperature(CoordinatorEntity, NumberEntity):
             "name": device.get("name", device_id),
             "manufacturer": "HBX Controls",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -1007,7 +1007,7 @@ class ColdTankMaxTemperature(CoordinatorEntity, NumberEntity):
             "name": device.get("name", device_id),
             "manufacturer": "HBX Controls",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -1098,7 +1098,7 @@ class ColdTankOutdoorReset(CoordinatorEntity, NumberEntity):
             "name": device.get("name", device_id),
             "manufacturer": "HBX Controls",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -1191,7 +1191,7 @@ class WarmWeatherShutdown(CoordinatorEntity, NumberEntity):
             "name": device.get("name", device_id),
             "manufacturer": "HBX Controls",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -1284,7 +1284,7 @@ class ColdWeatherShutdown(CoordinatorEntity, NumberEntity):
             "name": device.get("name", device_id),
             "manufacturer": "HBX Controls",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -1377,7 +1377,7 @@ class StageOnLagTime(CoordinatorEntity, NumberEntity):
             "name": device.get("name", device_id),
             "manufacturer": "SensorLinx",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -1448,7 +1448,7 @@ class StageOffLagTime(CoordinatorEntity, NumberEntity):
             "name": device.get("name", device_id),
             "manufacturer": "SensorLinx",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -1519,7 +1519,7 @@ class RotateCycles(CoordinatorEntity, NumberEntity):
             "name": device.get("name", device_id),
             "manufacturer": "SensorLinx",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -1601,7 +1601,7 @@ class RotateTime(CoordinatorEntity, NumberEntity):
             "name": device.get("name", device_id),
             "manufacturer": "SensorLinx",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -1683,7 +1683,7 @@ class BackupLagTime(CoordinatorEntity, NumberEntity):
             "name": device.get("name", device_id),
             "manufacturer": "SensorLinx",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -1761,7 +1761,7 @@ class BackupDifferential(CoordinatorEntity, NumberEntity):
             "name": device.get("name", device_id),
             "manufacturer": "SensorLinx",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -1882,7 +1882,7 @@ class HotTankDifferential(CoordinatorEntity, NumberEntity):
             "name": device.get("name", device_id),
             "manufacturer": "SensorLinx",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -1993,7 +1993,7 @@ class ColdTankDifferential(CoordinatorEntity, NumberEntity):
             "name": device.get("name", device_id),
             "manufacturer": "SensorLinx",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -2106,7 +2106,7 @@ class BackupOnlyOutdoorTemp(CoordinatorEntity, NumberEntity):
             "name": device.get("name", device_id),
             "manufacturer": "SensorLinx",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -2202,7 +2202,7 @@ class NumberOfStages(CoordinatorEntity, NumberEntity):
             "name": device.get("name", device_id),
             "manufacturer": "SensorLinx",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -2280,7 +2280,7 @@ class BackupTemp(CoordinatorEntity, NumberEntity):
             "name": device.get("name", device_id),
             "manufacturer": "SensorLinx",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -2379,7 +2379,7 @@ class WeatherShutdownLagTime(CoordinatorEntity, NumberEntity):
             "name": device.get("name", device_id),
             "manufacturer": "SensorLinx",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -2458,7 +2458,7 @@ class HeatCoolSwitchDelay(CoordinatorEntity, NumberEntity):
             "name": device.get("name", device_id),
             "manufacturer": "SensorLinx",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -2538,7 +2538,7 @@ class BackupOnlyTankTemp(CoordinatorEntity, NumberEntity):
             "name": device.get("name", device_id),
             "manufacturer": "SensorLinx",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -2632,7 +2632,7 @@ class DHWDifferential(CoordinatorEntity, NumberEntity):
             "name": device.get("name", device_id),
             "manufacturer": "HBX Controls",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -2745,7 +2745,7 @@ class ZonAuxSetpointNumber(CoordinatorEntity, NumberEntity):
             "name": device.get("name", device_id),
             "manufacturer": "HBX Controls",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     def _params(self) -> dict | None:
@@ -2850,7 +2850,7 @@ class ThmHumidityTargetNumber(CoordinatorEntity, NumberEntity):
             "name": device.get("name", device_id),
             "manufacturer": "HBX Controls",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     def _params(self) -> dict | None:

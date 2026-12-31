@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
+from .const import DOMAIN, sw_version_str
 from .coordinator import HBXControlsDataUpdateCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -271,7 +271,7 @@ class HotTankOutdoorResetSwitch(CoordinatorEntity, SwitchEntity):
             "name": device.get("name", device_id),
             "manufacturer": "HBX Controls",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -351,7 +351,7 @@ class PermanentHeatDemandSwitch(CoordinatorEntity, SwitchEntity):
             "name": device.get("name", device_id),
             "manufacturer": "HBX Controls",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -428,7 +428,7 @@ class PermanentCoolDemandSwitch(CoordinatorEntity, SwitchEntity):
             "name": device.get("name", device_id),
             "manufacturer": "HBX Controls",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -506,7 +506,7 @@ class ColdTankOutdoorResetSwitch(CoordinatorEntity, SwitchEntity):
             "name": device.get("name", device_id),
             "manufacturer": "HBX Controls",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -587,7 +587,7 @@ class WarmWeatherShutdownSwitch(CoordinatorEntity, SwitchEntity):
             "name": device.get("name", device_id),
             "manufacturer": "HBX Controls",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -668,7 +668,7 @@ class ColdWeatherShutdownSwitch(CoordinatorEntity, SwitchEntity):
             "name": device.get("name", device_id),
             "manufacturer": "HBX Controls",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -749,7 +749,7 @@ class RotateCyclesSwitch(CoordinatorEntity, SwitchEntity):
             "name": device.get("name", device_id),
             "manufacturer": "SensorLinx",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -829,7 +829,7 @@ class RotateTimeSwitch(CoordinatorEntity, SwitchEntity):
             "name": device.get("name", device_id),
             "manufacturer": "SensorLinx",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -915,7 +915,7 @@ class SynchronizedStageOffSwitch(CoordinatorEntity, SwitchEntity):
             "name": device.get("name", device_id),
             "manufacturer": "SensorLinx",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -996,7 +996,7 @@ class BackupLagTimeSwitch(CoordinatorEntity, SwitchEntity):
             "name": device.get("name", device_id),
             "manufacturer": "SensorLinx",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -1080,7 +1080,7 @@ class BackupDifferentialSwitch(CoordinatorEntity, SwitchEntity):
             "name": device.get("name", device_id),
             "manufacturer": "SensorLinx",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -1164,7 +1164,7 @@ class BackupOnlyOutdoorTempSwitch(CoordinatorEntity, SwitchEntity):
             "name": device.get("name", device_id),
             "manufacturer": "SensorLinx",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -1248,7 +1248,7 @@ class BackupTempSwitch(CoordinatorEntity, SwitchEntity):
             "name": device.get("name", device_id),
             "manufacturer": "SensorLinx",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -1336,7 +1336,7 @@ class WidePriorityDifferentialSwitch(CoordinatorEntity, SwitchEntity):
             "name": device.get("name", device_id),
             "manufacturer": "SensorLinx",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -1421,7 +1421,7 @@ class TwoStageHeatPumpSwitch(CoordinatorEntity, SwitchEntity):
             "name": device.get("name", device_id),
             "manufacturer": "SensorLinx",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -1521,7 +1521,7 @@ class BackupOnlyTankTempSwitch(CoordinatorEntity, SwitchEntity):
             "name": device.get("name", device_id),
             "manufacturer": "SensorLinx",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -1617,7 +1617,7 @@ class ZonAppButtonSwitch(CoordinatorEntity, SwitchEntity):
             "name": device.get("name", device_id),
             "manufacturer": "HBX Controls",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     def _params(self) -> dict | None:
@@ -1725,7 +1725,7 @@ class ThmScheduleEnableSwitch(CoordinatorEntity, SwitchEntity):
             "name": device.get("name", device_id),
             "manufacturer": "HBX Controls",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     def _params(self) -> dict | None:
