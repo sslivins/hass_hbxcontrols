@@ -21,7 +21,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
+from .const import DOMAIN, sw_version_str
 from .coordinator import HBXControlsDataUpdateCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -130,7 +130,7 @@ class HBXControlsClimate(CoordinatorEntity, ClimateEntity):
             "name": device.get("name", device_id),
             "manufacturer": "HBX Controls",
             "model": device.get("type", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     @property
@@ -375,7 +375,7 @@ class HBXControlsThmClimate(CoordinatorEntity, ClimateEntity):
             "name": device.get("name", device_id),
             "manufacturer": "HBX Controls",
             "model": device.get("deviceType", "Unknown"),
-            "sw_version": device.get("firmware_version"),
+            "sw_version": sw_version_str(device.get("firmware_version")),
         }
 
     # ------------------------------------------------------------------

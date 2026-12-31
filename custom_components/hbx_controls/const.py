@@ -29,3 +29,14 @@ SENSOR_POWER = "power"
 ERROR_AUTH_FAILED = "auth_failed"
 ERROR_CANNOT_CONNECT = "cannot_connect"
 ERROR_UNKNOWN = "unknown"
+
+
+def sw_version_str(value):
+    """Return a firmware version as a string for the HA device registry.
+
+    SensorLinx reports firmware as a number (e.g. 1.23); HA 2026.12 rejects
+    a non-string sw_version and refuses to add the entity.
+    """
+    if value is None or value == "":
+        return None
+    return str(value)

@@ -15,6 +15,7 @@ from custom_components.hbx_controls.sensor import (
     BackupRuntimeSensor,
     HBXControlsSensor,
     HeatPumpStageRuntimeSensor,
+    _build_device_info,
     _runtime_hours,
     async_setup_entry,
 )
@@ -172,6 +173,15 @@ async def test_sensor_device_info(hass: HomeAssistant, mock_coordinator):
     info = entity.device_info
     assert (DOMAIN, MOCK_DEVICE_ID) in info["identifiers"]
     assert info["manufacturer"] == "HBX Controls"
+
+
+def test_device_info_sw_version_is_string_for_numeric_firmware():
+    """HA 2026.12 rejects a non-string sw_version and drops every entity."""
+    info = _build_device_info(
+        {"name": "ECO", "parameters": {"firmware_version": 1.23}}, MOCK_DEVICE_ID
+    )
+    assert info["sw_version"] == "1.23"
+    assert _build_device_info({"name": "ECO"}, MOCK_DEVICE_ID)["sw_version"] is None
 
 
 # ---------------------------------------------------------------------------
